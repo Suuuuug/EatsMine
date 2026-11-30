@@ -86,7 +86,7 @@ export default async function RegionDetailPage({ params }: RegionPageProps) {
       : "/";
 
   return (
-    <div className="em-theme explore-backdrop relative min-h-dvh pb-20 md:pb-12 md:pl-[76px]">
+    <div className="em-theme explore-backdrop relative min-h-dvh overflow-x-clip pb-20 md:pb-12 md:pl-[76px]">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
@@ -96,7 +96,7 @@ export default async function RegionDetailPage({ params }: RegionPageProps) {
         <Sidebar />
       </Suspense>
 
-      <main className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-5 py-5 md:px-8 md:py-9">
+      <main className="mx-auto flex w-full min-w-0 max-w-5xl flex-col gap-6 px-4 py-5 sm:px-5 md:px-8 md:py-9">
         {/* 브레드크럼 */}
         <nav
           aria-label="현재 위치"
@@ -170,19 +170,19 @@ export default async function RegionDetailPage({ params }: RegionPageProps) {
               </Link>
             </div>
 
-            <ul className="grid gap-3 sm:grid-cols-2">
+            <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {foods.map((food) => {
                 const foodHref = food.slug
                   ? `/dictionary?food=${encodeURIComponent(food.slug)}&regionCode=${encodeURIComponent(region.code)}`
                   : "/dictionary";
 
                 return (
-                <li key={food.name}>
+                <li key={food.name} className="min-w-0">
                   <Link
                     href={foodHref}
-                    className="pressable block h-full rounded-card focus-ring"
+                    className="pressable block h-full min-w-0 rounded-card focus-ring"
                   >
-                    <GlassCard className="flex h-full items-start gap-3.5 p-4 transition-colors hover:border-accent/40">
+                    <GlassCard className="flex h-full min-w-0 items-start gap-3.5 overflow-hidden p-4 transition-colors hover:border-accent/40">
                       {food.slug ? (
                         <div className="flex size-14 shrink-0 items-center justify-center rounded-[12px] bg-fill">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -248,7 +248,7 @@ export default async function RegionDetailPage({ params }: RegionPageProps) {
               </span>
             </div>
 
-            <GlassCard className="p-4 md:p-5">
+            <GlassCard className="min-w-0 p-4 md:p-5">
               <ul className="flex flex-wrap gap-2">
                 {siblings.map((sibling) => (
                   <li key={sibling.code}>
