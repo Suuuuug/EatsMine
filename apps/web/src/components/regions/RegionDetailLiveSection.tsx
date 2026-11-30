@@ -17,7 +17,7 @@ import {
 } from "@/data/map-mock";
 import { genreIllustration } from "@/lib/map/genre-illustration";
 import { reviewUrl, validEatplUrl } from "@/lib/map/home-contract";
-import { isPreviewMode, toCardReview } from "@/lib/map/map-data";
+import { cardPhotoUrl, isPreviewMode, toCardReview } from "@/lib/map/map-data";
 import { rememberSourceChannel, trackOutbound } from "@/lib/map/outbound";
 import {
   useMapRestaurants,
@@ -103,17 +103,17 @@ export function RegionDetailLiveSection({
   };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-6">
       {/* 공유 영토 현황 카드 */}
-      <section aria-labelledby="region-territory-heading">
-        <GlassCard className="flex items-start gap-3 p-5">
+      <section aria-labelledby="region-territory-heading" className="min-w-0">
+        <GlassCard className="flex min-w-0 items-start gap-3 p-5">
           <span
             aria-hidden="true"
             className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-accent-weak text-accent-dark"
           >
             <Icon name="crown" size={18} />
           </span>
-          <div className="flex flex-col gap-0.5">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <h2
               id="region-territory-heading"
               className="text-sm font-semibold text-foreground"
@@ -146,7 +146,7 @@ export function RegionDetailLiveSection({
       <section
         ref={placesTopRef}
         aria-labelledby="region-places-heading"
-        className="flex flex-col gap-3"
+        className="flex min-w-0 flex-col gap-3"
       >
         <div className="flex items-baseline gap-2">
           <h2 id="region-places-heading" className="type-section">
@@ -194,7 +194,7 @@ export function RegionDetailLiveSection({
           <>
             <ul
               aria-label={`${region.fullName} 추천 맛집 목록`}
-              className="grid gap-3 md:grid-cols-2"
+              className="grid grid-cols-1 gap-3 md:grid-cols-2"
             >
               {visiblePlaces.map((place) => {
                 const sample = isPreview
@@ -208,6 +208,7 @@ export function RegionDetailLiveSection({
                     }
                   : toCardReview(place.reviewSummary);
                 const safeEatplUrl = validEatplUrl(place.merUrl);
+                const photo = isPreview ? null : cardPhotoUrl(place);
                 const reviewsHref = reviewUrl(
                   place.id,
                   region.code,
@@ -216,16 +217,24 @@ export function RegionDetailLiveSection({
                 );
 
                 return (
-                  <li key={place.id}>
-                    <GlassCard className="flex h-full flex-col justify-between gap-3 p-4">
-                      <div className="flex items-start gap-3">
+                  <li key={place.id} className="min-w-0">
+                    <GlassCard className="relative flex h-full min-w-0 flex-col justify-between gap-3 overflow-hidden p-4">
+                      <div className="flex min-w-0 items-start gap-3">
                         <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-[12px] bg-fill">
-                          {place.imageUrl ? (
+                          {photo ? (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
-                              src={place.imageUrl}
+                              src={photo}
                               alt=""
+                              loading="lazy"
                               className="size-full object-cover"
+                              onError={(event) => {
+                                const img = event.currentTarget;
+                                if (img.dataset.fallback) return;
+                                img.dataset.fallback = "1";
+                                img.src = genreIllustration(place.genre);
+                                img.className = "size-14 object-contain";
+                              }}
                             />
                           ) : (
                             // eslint-disable-next-line @next/next/no-img-element
@@ -241,8 +250,8 @@ export function RegionDetailLiveSection({
                         </div>
 
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-baseline justify-between gap-2">
-                            <h3 className="truncate text-[15px] font-semibold tracking-tight text-foreground">
+                          <div className="flex min-w-0 items-baseline justify-between gap-2">
+                            <h3 className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight text-foreground">
                               {safeEatplUrl ? (
                                 <a
                                   href={safeEatplUrl}
