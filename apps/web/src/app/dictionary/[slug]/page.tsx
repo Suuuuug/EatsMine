@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { FoodPageClient } from "@/components/dictionary/FoodPageClient";
+import { SkeletonRow } from "@/components/em";
 import { Icon } from "@/components/icon/Icon";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { ScrollActivity } from "@/components/scroll/ScrollActivity";
@@ -195,6 +196,51 @@ function RegionSummaries({
   );
 }
 
+/** 같은 철(제철 달이 겹치는) 다른 음식. 음식 페이지끼리 잇는 내부 링크. */
+const RELATED_FOODS = 8;
+
+function relatedFoods(food: SeasonalFoodItem): SeasonalFoodItem[] {
+  const months = new Set(food.months);
+  return SEASONAL_FOODS.filter(
+    (other) => other.id !== food.id && other.months.some((m) => months.has(m)),
+  ).slice(0, RELATED_FOODS);
+}
+
+function RelatedFoods({ food }: { food: SeasonalFoodItem }) {
+  const related = relatedFoods(food);
+  if (related.length === 0) return null;
+  return (
+    <section aria-labelledby="related-foods" className="flex flex-col gap-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 id="related-foods" className="type-section">
+          같은 철 다른 음식 맛집
+        </h2>
+        <Link
+          href="/dictionary"
+          className="inline-flex items-center gap-1 type-caption font-semibold text-accent-dark hover:underline underline-offset-4 focus-ring"
+        >
+          <span>도감 전체 보기</span>
+          <Icon name="chevron-right" size={14} />
+        </Link>
+      </div>
+      <ul className="flex flex-wrap gap-2">
+        {related.map((other) => (
+          <li key={other.id}>
+            <Link
+              href={foodPath(other.id)}
+              className="pressable inline-flex min-h-9 items-center gap-1.5 rounded-full border border-line bg-surface/80 py-1 pr-3.5 pl-1.5 text-xs font-medium text-foreground transition-colors hover:border-accent hover:bg-accent-weak hover:text-accent-dark focus-ring"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={other.src} alt="" width={24} height={24} className="size-6 object-contain" />
+              <span>{other.name} 맛집</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** 서버에서 음식 ID·지역별 식당을 받아(하루 캐시) 첫 HTML을 그리고, 상호작용은 FoodPageClient가 맡는다. */
 async function FoodPageContent({ slug }: { slug: string }) {
   const foods = await getDictionaryFoods();
@@ -223,11 +269,11 @@ async function FoodPageContent({ slug }: { slug: string }) {
   );
 }
 
-export default async function FoodPage({ params }: FoodPageProps) {
-  const { slug } = await params;
-  const food = findSnapshotFood(slug);
-  if (!food) notFound();
-
+/**
+ * 음식 페이지 틀(배경·사이드바)은 주소와 상관없이 즉시 보여 주고, 주소(slug)를 읽는 본문은 Suspense 안에서 그린다.
+ * params를 틀에서 기다리면 링크로 이동할 때 공통 틀(App Shell)이 한 주소에 묶여 즉시 이동이 안 된다.
+ */
+export default function FoodPage({ params }: FoodPageProps) {
   return (
     <div className="em-theme season-backdrop min-h-screen pb-[calc(4rem+env(safe-area-inset-bottom))] md:pb-0 md:pl-[76px]">
       <ScrollActivity />
@@ -235,6 +281,29 @@ export default async function FoodPage({ params }: FoodPageProps) {
         <Sidebar />
       </Suspense>
       <main className="flex w-full flex-col gap-6 px-4 pt-4 pb-8 lg:px-8 lg:pt-8 2xl:px-12">
+        <Suspense
+          fallback={
+            <div aria-busy="true" className="rounded-card border border-line bg-surface p-4">
+              <SkeletonRow />
+              <SkeletonRow />
+              <SkeletonRow />
+            </div>
+          }
+        >
+          <FoodPageBody params={params} />
+        </Suspense>
+      </main>
+    </div>
+  );
+}
+
+async function FoodPageBody({ params }: FoodPageProps) {
+  const { slug } = await params;
+  const food = findSnapshotFood(slug);
+  if (!food) notFound();
+
+  return (
+    <>
         {/* 대체 화면은 본문이 오면 사라지지만 HTML에는 함께 남으므로 h1을 두지 않는다(h1은 본문의 하나만). */}
         <Suspense
           fallback={
@@ -247,7 +316,7 @@ export default async function FoodPage({ params }: FoodPageProps) {
         >
           <FoodPageContent slug={slug} />
         </Suspense>
-      </main>
-    </div>
+        <RelatedFoods food={food} />
+    </>
   );
 }

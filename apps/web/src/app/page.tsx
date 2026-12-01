@@ -4,6 +4,8 @@ import { Suspense } from "react";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { MapExplorerClient } from "@/components/map/MapExplorerClient";
 import { ScrollActivity } from "@/components/scroll/ScrollActivity";
+import { SEASONAL_FOODS } from "@/data/seasonal-foods";
+import { foodPath } from "@/lib/dictionary/food-path";
 import { getProvinceEntryRegion, regionPath } from "@/lib/seo/regions";
 import {
   DEFAULT_DESCRIPTION,
@@ -122,6 +124,16 @@ export default function HomePage() {
             <li key={dest.code}>
               <Link href={regionPath(dest.code)}>
                 {dest.name} 여행 맛집 · {dest.regionLabel} — {dest.summary}
+              </Link>
+            </li>
+          ))}
+        </ul>
+        <h2>제철음식 맛집</h2>
+        <ul>
+          {SEASONAL_FOODS.map((food) => (
+            <li key={food.id}>
+              <Link href={foodPath(food.id)}>
+                {food.name} 맛집 — 제철 {food.seasonLabel}
               </Link>
             </li>
           ))}

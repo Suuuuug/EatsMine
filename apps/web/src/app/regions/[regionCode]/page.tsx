@@ -142,7 +142,38 @@ export async function generateMetadata({
   };
 }
 
-export default async function RegionDetailPage({ params }: RegionPageProps) {
+/**
+ * 지역 페이지 틀(배경·사이드바)은 주소와 상관없이 즉시 보여 주고, 주소(regionCode)를 읽는 본문은 Suspense 안에서 그린다.
+ * params를 틀에서 기다리면 링크로 이동할 때 공통 틀(App Shell)이 한 주소에 묶여 즉시 이동이 안 된다.
+ */
+export default function RegionDetailPage({ params }: RegionPageProps) {
+  return (
+    <div className="em-theme explore-backdrop relative min-h-dvh overflow-x-clip pb-20 md:pb-12 md:pl-[76px]">
+      <ScrollActivity />
+      <Suspense fallback={null}>
+        <Sidebar />
+      </Suspense>
+      <Suspense
+        fallback={
+          <main
+            aria-busy="true"
+            className="mx-auto flex w-full min-w-0 max-w-5xl flex-col gap-6 px-4 py-5 sm:px-5 md:px-8 md:py-9"
+          >
+            <GlassCard className="p-4">
+              {Array.from({ length: 4 }, (_, idx) => (
+                <SkeletonRow key={idx} />
+              ))}
+            </GlassCard>
+          </main>
+        }
+      >
+        <RegionDetailContent params={params} />
+      </Suspense>
+    </div>
+  );
+}
+
+async function RegionDetailContent({ params }: RegionPageProps) {
   const { regionCode } = await params;
   const region = getRegionByCode(regionCode);
 
@@ -161,15 +192,11 @@ export default async function RegionDetailPage({ params }: RegionPageProps) {
       : "/";
 
   return (
-    <div className="em-theme explore-backdrop relative min-h-dvh overflow-x-clip pb-20 md:pb-12 md:pl-[76px]">
+    <>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
-      <ScrollActivity />
-      <Suspense fallback={null}>
-        <Sidebar />
-      </Suspense>
 
       <main className="mx-auto flex w-full min-w-0 max-w-5xl flex-col gap-6 px-4 py-5 sm:px-5 md:px-8 md:py-9">
         {/* 브레드크럼 */}
@@ -340,6 +367,6 @@ export default async function RegionDetailPage({ params }: RegionPageProps) {
           </section>
         )}
       </main>
-    </div>
+    </>
   );
 }
