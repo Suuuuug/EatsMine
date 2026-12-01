@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { buildRegionSearchUrl, isPreviewMode, keepValidPlaces, MAX_GENRES, territoriesUrl, toCardReview, pagePlaces, PLACE_PAGE_SIZE, cardPhotoUrl, shownCountToInclude } from './map-data.ts';
+import { buildRegionSearchUrl, isPreviewMode, keepValidPlaces, MAX_GENRES, territoriesUrl, toCardReview, pagePlaces, PLACE_PAGE_SIZE, cardPhotoUrl, shownCountToInclude, withoutCafes } from './map-data.ts';
 
 const place = (id, merUrl = `https://web.paybooc.ai/mer/web/profile/${id}`) => ({ id, merUrl });
 
@@ -26,6 +26,13 @@ test('업종은 genre를 반복해 한 번에 보내고, 중복은 빼고 최대
 test('잘못된 잇플 링크 매장은 뺀다', () => {
   const result = { region: { code: '11140', fullName: '서울 중구' }, items: [place('a'), place('bad', 'https://evil.test/x')], source: 'eat.pl', fetchedAt: 'now' };
   assert.deepEqual(keepValidPlaces(result).items.map((p) => p.id), ['a']);
+});
+
+test('지역 페이지 목록은 카페만 빼고 순서를 지킨다', () => {
+  const g = (id, genre) => ({ id, genre, merUrl: '' });
+  const result = { region: { code: '11110', fullName: '서울 종로구' }, items: [g('a', '카페'), g('b', '한식'), g('c', ' 카페 '), g('d', '기타베이커리'), g('e', null)], source: 'eat.pl', fetchedAt: 'now' };
+  assert.deepEqual(withoutCafes(result).items.map((p) => p.id), ['b', 'd', 'e']);
+  assert.equal(result.items.length, 5); // 원본은 그대로
 });
 
 test('카드 리뷰 요약: 공개 리뷰가 없으면 null, 대표 리뷰가 없으면 글 없이', () => {

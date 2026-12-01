@@ -1,8 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   ActionButton,
   EmptyState,
@@ -17,13 +22,18 @@ import {
 } from "@/data/map-mock";
 import { genreIllustration } from "@/lib/map/genre-illustration";
 import { reviewUrl, validEatplUrl } from "@/lib/map/home-contract";
-import { cardPhotoUrl, isPreviewMode, toCardReview } from "@/lib/map/map-data";
+import {
+  cardPhotoUrl,
+  isPreviewMode,
+  toCardReview,
+  withoutCafes,
+} from "@/lib/map/map-data";
 import { rememberSourceChannel, trackOutbound } from "@/lib/map/outbound";
 import {
   useMapRestaurants,
-  useTerritoryOwners,
+  useTerritoryOwnersState,
 } from "@/lib/map/use-map-data";
-import type { RegionItem } from "@/types/map";
+import type { RegionItem, RestaurantSearchResult } from "@/types/map";
 
 const PLACES_PER_PAGE = 10;
 const MAX_PAGE_BUTTONS = 5;
@@ -40,20 +50,29 @@ function getPageNumbers(currentPage: number, totalPages: number): number[] {
 
 type RegionDetailLiveSectionProps = {
   region: RegionItem;
+  /** 서버에서 미리 받은 목록(하루 캐시). 첫 HTML에 그려지고, 브라우저가 최신 목록을 받으면 바꾼다. */
+  initialResult?: RestaurantSearchResult | null;
 };
+
+const noSubscribe = () => () => {};
 
 /**
  * 지역 상세 페이지의 실시간 맛집 목록과 공유 영토 주인 현황 섹션.
  * - API 주소가 설정된 운영 환경에서는 백엔드 `/restaurants` · `/territories` 데이터를 표시한다.
  * - 예시 모드(`?preview=1` 또는 API 미설정)에서는 지도와 동일한 예시 데이터를 표시한다.
+ * - useSearchParams를 쓰면 정적 페이지에서 이 섹션이 브라우저에서만 그려져 검색엔진이 목록을 못 읽는다.
+ *   그래서 ?preview=1 은 주소창에서 직접 읽는다(서버·첫 하이드레이션에서는 빈 값).
  */
 export function RegionDetailLiveSection({
   region,
+  initialResult = null,
 }: RegionDetailLiveSectionProps) {
-  const searchParams = useSearchParams();
-  const [isPreview] = useState(() =>
-    isPreviewMode(process.env.NEXT_PUBLIC_API_URL, searchParams.toString()),
+  const search = useSyncExternalStore(
+    noSubscribe,
+    () => window.location.search,
+    () => "",
   );
+  const isPreview = isPreviewMode(process.env.NEXT_PUBLIC_API_URL, search);
   const apiBase = isPreview ? null : (process.env.NEXT_PUBLIC_API_URL ?? null);
   const [attempt, setAttempt] = useState(0);
 
@@ -61,11 +80,12 @@ export function RegionDetailLiveSection({
     rememberSourceChannel();
   }, []);
 
-  const apiOwners = useTerritoryOwners(apiBase);
+  const territories = useTerritoryOwnersState(apiBase);
   const currentOwner = useMemo(() => {
-    const list = isPreview ? MOCK_TERRITORY_OWNERS : apiOwners;
+    const list = isPreview ? MOCK_TERRITORY_OWNERS : territories.owners;
     return list.find((owner) => owner.regionCode === region.code) ?? null;
-  }, [isPreview, apiOwners, region.code]);
+  }, [isPreview, territories.owners, region.code]);
+  const ownerLoading = !isPreview && !territories.loaded;
 
   const apiSearch = useMapRestaurants(apiBase, region.code, [], attempt);
   const mockResult = useMemo(
@@ -73,9 +93,15 @@ export function RegionDetailLiveSection({
     [isPreview, region],
   );
 
-  const result = isPreview ? mockResult : apiSearch.result;
-  const loading = !isPreview && apiSearch.loading;
-  const error = isPreview ? "" : apiSearch.error;
+  // 브라우저 조회가 끝나기 전이나 실패했을 때는 서버 목록을 그대로 보여준다(다시 시도 전까지).
+  const serverResult = attempt === 0 ? initialResult : null;
+  const liveResult = useMemo(
+    () => (apiSearch.result ? withoutCafes(apiSearch.result) : null),
+    [apiSearch.result],
+  );
+  const result = isPreview ? mockResult : (liveResult ?? serverResult);
+  const loading = !isPreview && apiSearch.loading && !serverResult;
+  const error = isPreview || serverResult ? "" : apiSearch.error;
   const allPlaces = result?.items ?? [];
 
   const pageKey = `${region.code}|${attempt}|${isPreview}`;
@@ -120,7 +146,11 @@ export function RegionDetailLiveSection({
             >
               {region.fullName} 공유 영토
             </h2>
-            {currentOwner ? (
+            {ownerLoading ? (
+              <p className="text-sm text-muted">
+                땅 주인 정보를 불러오는 중이에요.
+              </p>
+            ) : currentOwner ? (
               <p className="text-sm text-muted">
                 현재 땅 주인{" "}
                 <strong className="font-semibold text-foreground">

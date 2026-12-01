@@ -24,6 +24,7 @@ import {
 import { useRestaurants } from "@/lib/map/use-restaurants";
 import { getTravelProvinceName } from "@/lib/seo/site";
 import type { SeasonalFoodItem } from "@/types/dictionary";
+import type { RestaurantSearchResult } from "@/types/map";
 import { FoodRegionList } from "./FoodRegionList";
 import { RegionLeaderboard } from "./RegionLeaderboard";
 
@@ -47,11 +48,14 @@ type Props = {
   foodsStatus?: "loading" | "ready" | "error";
   /** GET /foods 실패 시 재시도 콜백 */
   onRetryFoods?: () => void;
+  /** 서버에서 미리 받은 지역별 식당(하루 캐시). 지역을 고르면 바로 보여 주고, 브라우저가 최신 목록으로 바꾼다. */
+  initialRestaurants?: Readonly<Record<string, RestaurantSearchResult | null>>;
   onSelectRegion: (code: string | null) => void;
+  /** Esc로 음식 화면을 닫을 때(도감으로). '도감으로' 링크는 /dictionary로 간다. */
   onBack: () => void;
 };
 
-/** 음식을 고른 뒤의 화면: 왼쪽 지역·식당 목록, 오른쪽 영토 지도(좁은 화면은 지도 위, 목록 아래). */
+/** 음식 페이지(/dictionary/[slug])의 본문: 왼쪽 지역·식당 목록, 오른쪽 영토 지도(좁은 화면은 지도 위, 목록 아래). */
 export function FoodDetail({
   food,
   regionCode,
@@ -62,6 +66,7 @@ export function FoodDetail({
   accessToken = null,
   foodsStatus = "ready",
   onRetryFoods,
+  initialRestaurants = {},
   onSelectRegion,
   onBack,
 }: Props) {
@@ -182,14 +187,13 @@ export function FoodDetail({
   }
 
   const backButton = (
-    <button
-      type="button"
-      onClick={onBack}
+    <Link
+      href="/dictionary"
       className="pressable -ml-2 inline-flex h-11 items-center gap-1 self-start rounded-button pr-3 pl-1.5 type-body font-medium text-accent-dark focus-ring"
     >
       <Icon name="back" size={20} />
       도감으로
-    </button>
+    </Link>
   );
 
   return (
@@ -200,14 +204,14 @@ export function FoodDetail({
     >
       <div className="flex flex-col gap-1">
         {backButton}
-        <h2
+        <h1
           id="food-detail-title"
           ref={headingRef}
           tabIndex={-1}
           className="type-title outline-none"
         >
-          {activeFood.name}
-        </h2>
+          {activeFood.name} 맛집
+        </h1>
         <p className="type-body text-foreground">제철 {activeFood.seasonLabel}</p>
         {activeFood.description && (
           <p className="type-caption text-muted">{activeFood.description}</p>
@@ -294,6 +298,7 @@ export function FoodDetail({
                       foodName={activeFood.name}
                       foodsStatus={foodsStatus}
                       onRetryFoods={onRetryFoods}
+                      initialResult={initialRestaurants[selected] ?? null}
                     />
                   </>
                 )}
@@ -314,12 +319,14 @@ function RegionRestaurants({
   foodName,
   foodsStatus,
   onRetryFoods,
+  initialResult,
 }: {
   regionCode: string;
   foodId: number | null;
   foodName: string;
   foodsStatus: "loading" | "ready" | "error";
   onRetryFoods?: () => void;
+  initialResult: RestaurantSearchResult | null;
 }) {
   const [attempt, setAttempt] = useState(0);
   const [pageState, setPageState] = useState<{ key: string; page: number }>({
@@ -329,11 +336,16 @@ function RegionRestaurants({
   const listTopRef = useRef<HTMLDivElement>(null);
   const hasFoodId = isValidFoodId(foodId);
   // 음식 ID(apiId)가 확인되기 전에는 지역 전체 식당으로 오조회하지 않도록 검색을 보류한다.
-  const { result, loading, error } = useRestaurants(
+  const live = useRestaurants(
     hasFoodId ? regionCode : null,
     hasFoodId ? foodId : null,
     attempt,
   );
+  // 브라우저 조회가 끝나기 전이나 실패했을 때는 서버 목록을 보여준다(다시 시도 전까지).
+  const serverResult = hasFoodId && attempt === 0 ? initialResult : null;
+  const result = live.result ?? serverResult;
+  const loading = live.loading && !serverResult;
+  const error = serverResult ? "" : live.error;
 
   if (!apiBase) {
     return <p className="py-3 type-body">식당 정보 연결을 준비하고 있어요.</p>;

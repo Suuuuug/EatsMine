@@ -76,22 +76,39 @@ export function useMapRestaurants(
   return { result: state.result, loading: false, error: state.error };
 }
 
-/** GET /territories — 영토 주인 목록. 실패하면 빈 목록(지도는 색칠 없이 표시). */
-export function useTerritoryOwners(apiBase: string | null): TerritoryOwner[] {
-  const [owners, setOwners] = useState<TerritoryOwner[]>([]);
+/** GET /territories — 영토 주인 목록과 조회가 끝났는지(성공·실패 모두 끝난 것). 실패하면 빈 목록. */
+export function useTerritoryOwnersState(apiBase: string | null): {
+  owners: TerritoryOwner[];
+  loaded: boolean;
+} {
+  const [state, setState] = useState<{
+    base: string;
+    owners: TerritoryOwner[];
+  } | null>(null);
 
   useEffect(() => {
     if (!apiBase) return;
     const controller = new AbortController();
     getJson<TerritoryOwnersResponse>(territoriesUrl(apiBase), controller.signal)
       .then((data) => {
-        if (Array.isArray(data?.items)) setOwners(data.items);
+        setState({
+          base: apiBase,
+          owners: Array.isArray(data?.items) ? data.items : [],
+        });
       })
       .catch(() => {
         // 영토 색칠은 부가 정보라 실패해도 식당 탐색을 막지 않는다.
+        if (!controller.signal.aborted) setState({ base: apiBase, owners: [] });
       });
     return () => controller.abort();
   }, [apiBase]);
 
-  return apiBase ? owners : [];
+  if (!apiBase) return { owners: [], loaded: true };
+  if (state?.base !== apiBase) return { owners: [], loaded: false };
+  return { owners: state.owners, loaded: true };
+}
+
+/** GET /territories — 영토 주인 목록. 실패하면 빈 목록(지도는 색칠 없이 표시). */
+export function useTerritoryOwners(apiBase: string | null): TerritoryOwner[] {
+  return useTerritoryOwnersState(apiBase).owners;
 }

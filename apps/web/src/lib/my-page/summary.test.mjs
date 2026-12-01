@@ -36,6 +36,6 @@ test("이번 계절 제철음식을 먼저, 모은 것을 앞에 두고 limit개
 import { foodDetailHref } from "./summary.ts";
 
 test("음식 칸과 다음 음식 버튼은 같은 상세 주소로 간다(식당 찾기가 있는 곳)", () => {
-  assert.equal(foodDetailHref("fresh-oysters"), "/dictionary?food=fresh-oysters");
-  assert.equal(foodDetailHref("a b"), "/dictionary?food=a%20b");
+  assert.equal(foodDetailHref("fresh-oysters"), "/dictionary/fresh-oysters");
+  assert.equal(foodDetailHref("a b"), "/dictionary/a%20b");
 });

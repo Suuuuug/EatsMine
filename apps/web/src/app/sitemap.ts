@@ -1,10 +1,12 @@
 import type { MetadataRoute } from "next";
+import { SEASONAL_FOODS } from "@/data/seasonal-foods";
+import { foodPath } from "@/lib/dictionary/food-path";
 import { ALL_REGIONS, regionPath } from "@/lib/seo/regions";
 import { SITE_URL } from "@/lib/seo/site";
 
 /**
  * 검색엔진 크롤러용 XML 사이트맵.
- * 기본 페이지와 전국 230개 시·군·구 전용 페이지(`/regions/[regionCode]`) 정규 URL을 제공한다.
+ * 기본 페이지, 전국 230개 시·군·구 페이지(`/regions/[regionCode]`), 도감 음식 43종 페이지(`/dictionary/[slug]`) 정규 URL을 제공한다.
  */
 export default function sitemap(): MetadataRoute.Sitemap {
   const staticEntries: MetadataRoute.Sitemap = [
@@ -31,5 +33,11 @@ export default function sitemap(): MetadataRoute.Sitemap {
     priority: region.isPopular ? 0.85 : 0.7,
   }));
 
-  return [...staticEntries, ...regionEntries];
+  const foodEntries: MetadataRoute.Sitemap = SEASONAL_FOODS.map((food) => ({
+    url: `${SITE_URL}${foodPath(food.id)}`,
+    changeFrequency: "weekly",
+    priority: 0.8,
+  }));
+
+  return [...staticEntries, ...regionEntries, ...foodEntries];
 }

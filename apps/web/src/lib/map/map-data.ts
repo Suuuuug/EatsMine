@@ -30,6 +30,17 @@ export function keepValidPlaces(result: RestaurantSearchResult): RestaurantSearc
   return { ...result, items: result.items.filter((item) => validEatplUrl(item.merUrl)) };
 }
 
+/** 지역 페이지('○○ 맛집')에서 빼는 업종. 지도는 그대로 모두 보여준다. */
+export const REGION_PAGE_EXCLUDED_GENRES: readonly string[] = ['카페'];
+
+/** 지역 페이지 목록에서 카페를 뺀다(순서는 그대로). */
+export function withoutCafes(result: RestaurantSearchResult): RestaurantSearchResult {
+  return {
+    ...result,
+    items: result.items.filter((item) => !item.genre || !REGION_PAGE_EXCLUDED_GENRES.includes(item.genre.trim())),
+  };
+}
+
 /** 식당 카드 한 줄 요약. 공개 리뷰가 없거나 값이 이상하면 null(0점으로 보이지 않게). */
 export type CardReview = { average: number; count: number; excerpt: string | null };
 
