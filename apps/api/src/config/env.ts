@@ -65,6 +65,14 @@ export const envSchema = z.object({
     emptyToUndefined,
     z.string().trim().min(1).optional(),
   ),
+  /**
+   * web 서버(검색용 페이지를 서버에서 만들 때)만 아는 비밀 값. 요청 헤더 x-eatsmine-internal에 이 값이 오면
+   * 요청 제한을 느슨하게 적용한다. 브라우저로 내려가는 곳(NEXT_PUBLIC_)에는 절대 두지 않는다. 없으면 이 기능은 꺼진다.
+   */
+  INTERNAL_API_SECRET: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().min(32, '내부 호출 비밀 값은 32자 이상이어야 합니다').optional(),
+  ),
   /** 리뷰 사진 비공개 버킷 이름 */
   REVIEW_PHOTO_BUCKET: z
     .string()
