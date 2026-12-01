@@ -17,16 +17,91 @@ import {
   getSiblingRegions,
   regionPath,
   toRegionItem,
+  type RegionSeoEntry,
 } from "@/lib/seo/regions";
-import { SITE_NAME, serializeJsonLd } from "@/lib/seo/site";
+import { foodPath } from "@/lib/dictionary/food-path";
+import { getRegionRestaurants } from "@/lib/seo/region-restaurants";
+import { SITE_NAME, SITE_URL, serializeJsonLd } from "@/lib/seo/site";
+import type { RegionItem, RestaurantSearchResult } from "@/types/map";
 
 type RegionPageProps = {
   params: Promise<{ regionCode: string }>;
 };
 
-/** 빌드 시 전국 230개 시·군·구 전용 페이지를 정적으로 생성한다. */
+/**
+ * 빌드 때는 인기 여행지만 미리 만든다(빌드마다 230곳의 식당 목록을 부르지 않게).
+ * 나머지 지역은 첫 방문 때 만들어 캐시에 두고, 이후 방문은 정적 페이지로 받는다.
+ */
 export function generateStaticParams(): { regionCode: string }[] {
-  return ALL_REGIONS.map((region) => ({ regionCode: region.code }));
+  return ALL_REGIONS.filter((region) => region.isPopular).map((region) => ({
+    regionCode: region.code,
+  }));
+}
+
+/** 검색엔진용 추천 맛집 목록(ItemList). 첫 페이지에 보이는 만큼만 넣는다. */
+const JSON_LD_PLACES = 10;
+
+function buildRestaurantListJsonLd(
+  region: RegionSeoEntry,
+  result: RestaurantSearchResult,
+) {
+  const places = result.items.slice(0, JSON_LD_PLACES);
+  return {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    name: `${region.fullName} 맛집`,
+    url: `${SITE_URL}${regionPath(region.code)}`,
+    numberOfItems: places.length,
+    itemListElement: places.map((place, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      item: {
+        "@type": "Restaurant",
+        name: place.name,
+        address: place.address,
+        ...(place.genre ? { servesCuisine: place.genre } : {}),
+        url: place.merUrl,
+      },
+    })),
+  };
+}
+
+/** 지역 추천 맛집(서버에서 하루 캐시한 목록으로 첫 HTML을 그리고, 브라우저가 최신 목록으로 바꾼다). */
+async function RegionRestaurants({
+  region,
+  regionItem,
+}: {
+  region: RegionSeoEntry;
+  regionItem: RegionItem;
+}) {
+  const initialResult = await getRegionRestaurants(region.code);
+  const count = initialResult?.items.length ?? 0;
+
+  return (
+    <>
+      {initialResult && count > 0 && (
+        <>
+          <script
+            type="application/ld+json"
+            dangerouslySetInnerHTML={{
+              __html: serializeJsonLd(
+                buildRestaurantListJsonLd(region, initialResult),
+              ),
+            }}
+          />
+          <p className="text-sm leading-relaxed text-muted">
+            {region.fullName} 맛집 {count}곳을 지역 인기 순위 순으로 모았어요.
+            가게 이름을 누르면 상세 정보를, 리뷰 보기를 누르면 방문자 리뷰를
+            볼 수 있어요.
+          </p>
+        </>
+      )}
+      <RegionDetailLiveSection
+        region={regionItem}
+        initialResult={initialResult}
+      />
+    </>
+  );
 }
 
 export async function generateMetadata({
@@ -67,7 +142,38 @@ export async function generateMetadata({
   };
 }
 
-export default async function RegionDetailPage({ params }: RegionPageProps) {
+/**
+ * 지역 페이지 틀(배경·사이드바)은 주소와 상관없이 즉시 보여 주고, 주소(regionCode)를 읽는 본문은 Suspense 안에서 그린다.
+ * params를 틀에서 기다리면 링크로 이동할 때 공통 틀(App Shell)이 한 주소에 묶여 즉시 이동이 안 된다.
+ */
+export default function RegionDetailPage({ params }: RegionPageProps) {
+  return (
+    <div className="em-theme explore-backdrop relative min-h-dvh overflow-x-clip pb-20 md:pb-12 md:pl-[76px]">
+      <ScrollActivity />
+      <Suspense fallback={null}>
+        <Sidebar />
+      </Suspense>
+      <Suspense
+        fallback={
+          <main
+            aria-busy="true"
+            className="mx-auto flex w-full min-w-0 max-w-5xl flex-col gap-6 px-4 py-5 sm:px-5 md:px-8 md:py-9"
+          >
+            <GlassCard className="p-4">
+              {Array.from({ length: 4 }, (_, idx) => (
+                <SkeletonRow key={idx} />
+              ))}
+            </GlassCard>
+          </main>
+        }
+      >
+        <RegionDetailContent params={params} />
+      </Suspense>
+    </div>
+  );
+}
+
+async function RegionDetailContent({ params }: RegionPageProps) {
   const { regionCode } = await params;
   const region = getRegionByCode(regionCode);
 
@@ -86,15 +192,11 @@ export default async function RegionDetailPage({ params }: RegionPageProps) {
       : "/";
 
   return (
-    <div className="em-theme explore-backdrop relative min-h-dvh overflow-x-clip pb-20 md:pb-12 md:pl-[76px]">
+    <>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
-      <ScrollActivity />
-      <Suspense fallback={null}>
-        <Sidebar />
-      </Suspense>
 
       <main className="mx-auto flex w-full min-w-0 max-w-5xl flex-col gap-6 px-4 py-5 sm:px-5 md:px-8 md:py-9">
         {/* 브레드크럼 */}
@@ -133,7 +235,7 @@ export default async function RegionDetailPage({ params }: RegionPageProps) {
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col gap-1">
             <h1 className="type-title text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-              {region.fullName}
+              {region.fullName} 맛집
             </h1>
             <p className="type-caption text-muted">
               {region.parentCode === "36"
@@ -173,7 +275,7 @@ export default async function RegionDetailPage({ params }: RegionPageProps) {
             <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {foods.map((food) => {
                 const foodHref = food.slug
-                  ? `/dictionary?food=${encodeURIComponent(food.slug)}&regionCode=${encodeURIComponent(region.code)}`
+                  ? foodPath(food.slug, region.code)
                   : "/dictionary";
 
                 return (
@@ -230,7 +332,7 @@ export default async function RegionDetailPage({ params }: RegionPageProps) {
             </GlassCard>
           }
         >
-          <RegionDetailLiveSection region={regionItem} />
+          <RegionRestaurants region={region} regionItem={regionItem} />
         </Suspense>
 
         {/* 같은 시·도의 다른 지역 내부 링크 (탐색 + 검색엔진 색인 연결) */}
@@ -265,6 +367,6 @@ export default async function RegionDetailPage({ params }: RegionPageProps) {
           </section>
         )}
       </main>
-    </div>
+    </>
   );
 }

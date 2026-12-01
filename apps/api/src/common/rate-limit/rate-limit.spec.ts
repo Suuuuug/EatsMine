@@ -1,9 +1,15 @@
 import { Controller, Get, type INestApplication } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { HttpExceptionFilter } from '../http-exception.filter.js';
 import { RateLimit } from './rate-limit.decorator.js';
-import { clientIp } from './rate-limit.guard.js';
+import {
+  clientIp,
+  INTERNAL_HEADER,
+  INTERNAL_LIMIT_MULTIPLIER,
+  isInternalRequest,
+} from './rate-limit.guard.js';
 import { RateLimitModule } from './rate-limit.module.js';
 import { MemoryRateLimitStorage, RateLimitStorage } from './rate-limit.storage.js';
 
@@ -27,12 +33,21 @@ class TestController {
   }
 }
 
+const SECRET = 's'.repeat(40);
+
 describe('RateLimit', () => {
   let app: INestApplication;
 
   beforeEach(async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [RateLimitModule],
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          ignoreEnvFile: true,
+          load: [() => ({ INTERNAL_API_SECRET: SECRET })],
+        }),
+        RateLimitModule,
+      ],
       controllers: [TestController],
     })
       // DB 대신 메모리 저장소로 Guard 동작만 확인 (DB 저장소 SQL은 실제 DB로 검증함)
@@ -90,6 +105,68 @@ describe('RateLimit', () => {
       .get('/limited')
       .set('x-vercel-forwarded-for', '2.2.2.2')
       .expect(200);
+  });
+});
+
+describe('내부 호출(web 서버) 요청 제한', () => {
+  let app: INestApplication;
+  const build = async (secret: string | undefined) => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          ignoreEnvFile: true,
+          load: [() => ({ INTERNAL_API_SECRET: secret })],
+        }),
+        RateLimitModule,
+      ],
+      controllers: [TestController],
+    })
+      .overrideProvider(RateLimitStorage)
+      .useValue(new MemoryRateLimitStorage())
+      .compile();
+    app = moduleRef.createNestApplication();
+    app.useGlobalFilters(new HttpExceptionFilter());
+    await app.init();
+    return app.getHttpServer();
+  };
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it('비밀 값이 맞으면 제한을 20배로(IP와 상관없이 한 묶음)', async () => {
+    const server = await build(SECRET);
+    const n = 2 * INTERNAL_LIMIT_MULTIPLIER;
+    for (let i = 0; i < n; i++)
+      await request(server)
+        .get('/limited')
+        .set(INTERNAL_HEADER, SECRET)
+        .set('x-vercel-forwarded-for', `10.0.0.${i % 5}`)
+        .expect(200);
+    await request(server).get('/limited').set(INTERNAL_HEADER, SECRET).expect(429);
+  });
+
+  it('비밀 값이 틀리면 보통 제한(IP별 2회)', async () => {
+    const server = await build(SECRET);
+    for (let i = 0; i < 2; i++)
+      await request(server).get('/limited').set(INTERNAL_HEADER, 'wrong').expect(200);
+    await request(server).get('/limited').set(INTERNAL_HEADER, 'wrong').expect(429);
+  });
+
+  it('비밀 값을 설정하지 않으면 헤더가 있어도 보통 제한', async () => {
+    const server = await build(undefined);
+    for (let i = 0; i < 2; i++)
+      await request(server).get('/limited').set(INTERNAL_HEADER, SECRET).expect(200);
+    await request(server).get('/limited').set(INTERNAL_HEADER, SECRET).expect(429);
+  });
+});
+
+describe('isInternalRequest', () => {
+  it('같은 값만 내부 호출로 본다(길이가 달라도 오류 없이 false)', () => {
+    expect(isInternalRequest({ headers: { [INTERNAL_HEADER]: SECRET } }, SECRET)).toBe(true);
+    expect(isInternalRequest({ headers: { [INTERNAL_HEADER]: 'short' } }, SECRET)).toBe(false);
+    expect(isInternalRequest({ headers: {} }, SECRET)).toBe(false);
+    expect(isInternalRequest({ headers: { [INTERNAL_HEADER]: SECRET } }, undefined)).toBe(false);
   });
 });
 

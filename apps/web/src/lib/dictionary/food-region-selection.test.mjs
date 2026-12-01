@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { parseFoodSelection, foodSelectionParams, buildFoodIndex, findFoodRegions, groupByProvince, resolveSelectedRegion, escapeAction } from './food-region-selection.ts';
+import { buildFoodIndex, findFoodRegions, groupByProvince, resolveSelectedRegion, escapeAction } from './food-region-selection.ts';
 
 const root = resolve(import.meta.dirname, '../../..');
 const foods = JSON.parse(readFileSync(resolve(root, 'src/data/dictionary-foods.json'), 'utf8'));
@@ -10,28 +10,6 @@ const meta = JSON.parse(readFileSync(resolve(root, 'public/images/maps/region-co
 const illustrationSource = readFileSync(resolve(root, 'src/data/food-illustrations.ts'), 'utf8');
 const illustrations = Object.fromEntries([...illustrationSource.matchAll(/"([^"]+)":\s*"([^"]+)"/g)].map(m => [m[1], m[2]]));
 const index = buildFoodIndex(foods, illustrations);
-
-test('food와 regionCode를 읽고 잘못된 값은 무시한다', () => {
-  assert.deepEqual(parseFoodSelection(new URLSearchParams('food=fresh-oysters&regionCode=48220')), { food: 'fresh-oysters', regionCode: '48220' });
-  assert.deepEqual(parseFoodSelection(new URLSearchParams('food=../x&regionCode=4822')), { food: null, regionCode: null });
-  assert.deepEqual(parseFoodSelection(new URLSearchParams('food=Bad_Slug&regionCode=abcde')), { food: null, regionCode: null });
-  assert.deepEqual(parseFoodSelection(new URLSearchParams('')), { food: null, regionCode: null });
-});
-
-test('알려진 슬러그 목록을 주면 모르는 음식은 무시한다', () => {
-  const slugs = new Set(index.map(f => f.slug));
-  assert.equal(parseFoodSelection(new URLSearchParams('food=fresh-oysters'), slugs).food, 'fresh-oysters');
-  assert.equal(parseFoodSelection(new URLSearchParams('food=unknown-food'), slugs).food, null);
-});
-
-test('직렬화는 기존 collection을 유지하고 null은 지운다', () => {
-  const base = new URLSearchParams('collection=collected&food=old&regionCode=11110');
-  assert.equal(foodSelectionParams(base, { food: 'ramen', regionCode: null }).toString(), 'collection=collected&food=ramen');
-  assert.equal(foodSelectionParams(base, { food: 'ramen', regionCode: '48220' }).toString(), 'collection=collected&food=ramen&regionCode=48220');
-  assert.equal(foodSelectionParams(base, { food: null, regionCode: null }).toString(), 'collection=collected');
-  assert.equal(foodSelectionParams(base, { food: 'Bad', regionCode: '1' }).toString(), 'collection=collected');
-  assert.equal(base.get('food'), 'old');
-});
 
 test('43종 모두 슬러그가 있고 중복이 없다', () => {
   assert.equal(index.length, 43);

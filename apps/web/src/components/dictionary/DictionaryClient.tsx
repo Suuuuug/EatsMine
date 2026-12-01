@@ -1,8 +1,8 @@
 "use client";
 
-import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { initialCollectionFilter } from "./collection-filter";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { RankSection, type RankSectionStatus } from "./RankSection";
 import { DUMMY_MY_REVIEW_COUNT } from "@/lib/territory/sample-data";
 import { ActionButton, EmptyState, FoodTile, GlassSelect, type GlassSelectOption, ProgressBar } from "@/components/em";
@@ -11,15 +11,12 @@ import { useSession } from "@/lib/auth/session";
 import {
   fetchFoods,
   fetchMyDictionaryState,
-  fetchTerritories,
   mergeFoodsWithApi,
   normalizeApiBase,
   resolveCollectedSlugs,
-  type ApiTerritoryOwner,
   type MyDictionaryState,
 } from "@/lib/dictionary/dictionary-api";
-import { foodSelectionParams, parseFoodSelection } from "@/lib/dictionary/food-region-selection";
-import { FoodDetail } from "./FoodDetail";
+import { foodPath } from "@/lib/dictionary/food-path";
 import {
   SAMPLE_COLLECTED_FOOD_IDS,
   SEASONAL_FOODS,
@@ -36,6 +33,15 @@ const serverSeason = (): SeasonKey => "all";
 // 서버는 날짜를 모르므로 0(순서 그대로). 브라우저에서 이번 달 제철을 탭 안 앞쪽에 둔다.
 const serverMonth = () => 0;
 
+// ?collection= 은 주소창에서 직접 읽는다. useSearchParams를 쓰면 정적 페이지에서 도감 전체가 브라우저에서만 그려져
+// 검색엔진이 음식 페이지 링크를 못 읽는다(서버·첫 하이드레이션은 null).
+function subscribeToHistory(onChange: () => void) {
+  window.addEventListener("popstate", onChange);
+  return () => window.removeEventListener("popstate", onChange);
+}
+const readCollectionParam = () => new URLSearchParams(window.location.search).get("collection");
+const serverCollectionParam = () => null;
+
 type CollectionFilter = "all" | "collected" | "uncollected";
 
 const COLLECTION_OPTIONS: GlassSelectOption<CollectionFilter>[] = [
@@ -45,7 +51,6 @@ const COLLECTION_OPTIONS: GlassSelectOption<CollectionFilter>[] = [
 ];
 
 export function DictionaryClient() {
-  const searchParams = useSearchParams();
   const [query, setQuery] = useState("");
   const defaultSeason = useSyncExternalStore(subscribeToSeason, () => currentSeason(), serverSeason);
   const month = useSyncExternalStore(subscribeToSeason, () => currentMonth(), serverMonth);
@@ -57,8 +62,8 @@ export function DictionaryClient() {
     return () => { delete document.documentElement.dataset.dictionarySeason; };
   }, [selectedSeason]);
   const [collectionFilter, setCollectionFilter] =
-    useState<CollectionFilter>(() => initialCollectionFilter(searchParams.get("collection")));
-  const collectionParam = searchParams.get("collection");
+    useState<CollectionFilter>(() => initialCollectionFilter(null));
+  const collectionParam = useSyncExternalStore(subscribeToHistory, readCollectionParam, serverCollectionParam);
   useEffect(() => {
     if (collectionParam === null) return;
     const timer = window.setTimeout(() => setCollectionFilter(initialCollectionFilter(collectionParam)), 0);
@@ -85,12 +90,6 @@ export function DictionaryClient() {
       ? foodsLoad.status
       : "loading";
   const foodsSyncError = foodsStatus === "error";
-
-  const [territoryState, setTerritoryState] = useState<{
-    live: boolean;
-    windowDays: number;
-    ownersByRegion: Record<string, ApiTerritoryOwner>;
-  }>({ live: false, windowDays: 30, ownersByRegion: {} });
 
   const [myAttempt, setMyAttempt] = useState(0);
   const myKey = accessToken ? `${accessToken}#${myAttempt}` : "";
@@ -131,24 +130,6 @@ export function DictionaryClient() {
     return () => controller.abort();
   }, [foodsAttempt]);
 
-  // 백엔드 GET /territories 공유 영토 주인 조회
-  useEffect(() => {
-    if (!apiBase) return;
-    const controller = new AbortController();
-    fetchTerritories(apiBase, controller.signal)
-      .then((data) => {
-        setTerritoryState({
-          live: true,
-          windowDays: data.windowDays,
-          ownersByRegion: data.ownersByRegion,
-        });
-      })
-      .catch(() => {
-        // 실패 시 예시 폴백 유지
-      });
-    return () => controller.abort();
-  }, []);
-
   // 로그인 세션 토큰이 있을 때만 인증 API(GET /me, /me/collection) 조회 (실패·만료 시 비로그인 예시와 구분)
   useEffect(() => {
     if (!apiBase || !accessToken || !myKey) return;
@@ -169,37 +150,7 @@ export function DictionaryClient() {
     return () => controller.abort();
   }, [accessToken, myKey]);
 
-  // 음식·지역 선택은 URL이 정본이다. pushState로 바꾸면 Next가 useSearchParams에 반영하고, 뒤로 가기·새로고침도 같은 경로로 복원된다.
-  const knownSlugs = useMemo(() => new Set(foods.map((f) => f.id)), [foods]);
-  const selection = parseFoodSelection(new URLSearchParams(searchParams.toString()), knownSlugs);
-  const selectedFood = foods.find((f) => f.id === selection.food) ?? null;
-  const gridScroll = useRef<number | null>(null);
-  const lastTile = useRef<string | null>(null);
-  const hadFood = useRef(false);
-
-  function writeSelection(food: string | null, regionCode: string | null) {
-    const next = foodSelectionParams(new URLSearchParams(window.location.search), { food, regionCode }).toString();
-    if (next === window.location.search.replace(/^\?/, "")) return;
-    window.history.pushState(null, "", `${window.location.pathname}${next ? `?${next}` : ""}`);
-  }
-  function selectFood(id: string) {
-    gridScroll.current = window.scrollY;
-    lastTile.current = id;
-    writeSelection(id, null);
-  }
-  function clearFood() {
-    writeSelection(null, null);
-  }
-
-  // 음식을 풀면 격자 스크롤 위치를 되돌리고 방금 누른 타일로 포커스를 돌려 준다.
-  useLayoutEffect(() => {
-    if (selectedFood) { hadFood.current = true; return; }
-    if (!hadFood.current) return;
-    hadFood.current = false;
-    if (gridScroll.current !== null) window.scrollTo(0, gridScroll.current);
-    const tile = lastTile.current ? document.querySelector<HTMLElement>(`[data-food-id="${lastTile.current}"] button`) : null;
-    tile?.focus({ preventScroll: true });
-  }, [selectedFood]);
+  // 음식을 누르면 음식 페이지(/dictionary/[slug])로 간다. 뒤로 가기는 Next가 스크롤 위치를 되돌린다.
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const tabIdPrefix = useId();
   const panelId = useId();
@@ -317,23 +268,7 @@ export function DictionaryClient() {
 
   return (
     <main className="flex w-full flex-col gap-6 px-4 pt-4 pb-8 lg:px-8 lg:pt-8 2xl:px-12">
-      {selectedFood && (
-        <FoodDetail
-          key={selectedFood.id}
-          food={selectedFood}
-          regionCode={selection.regionCode}
-          territoryLive={territoryState.live}
-          territoryWindowDays={territoryState.windowDays}
-          territoryOwners={territoryState.ownersByRegion}
-          myUserId={myState?.userId ?? null}
-          accessToken={accessToken}
-          foodsStatus={foodsStatus}
-          onRetryFoods={() => setFoodsAttempt((n) => n + 1)}
-          onSelectRegion={(code) => writeSelection(selectedFood.id, code)}
-          onBack={clearFood}
-        />
-      )}
-      <div hidden={selectedFood !== null} className={selectedFood ? "hidden" : "flex flex-col gap-6"}>
+      <div className="flex flex-col gap-6">
       {/* 1행: 검색창. 보이는 제목은 두지 않는다(하단 탭·사이드바가 위치를 알려 준다) */}
       <header className="flex flex-col gap-4">
         <h1 className="sr-only">제철음식 도감</h1>
@@ -495,12 +430,12 @@ export function DictionaryClient() {
 
                 return (
                   <li key={food.id} data-food-id={food.id}>
-                    <div onClick={(e) => { if (!(e.target as Element).closest("button")) selectFood(food.id); }} className="flex h-full cursor-pointer flex-col gap-3 rounded-card border border-line bg-surface p-4">
+                    <Link href={foodPath(food.id)} className="pressable flex h-full flex-col gap-3 rounded-card border border-line bg-surface p-4 focus-ring">
                       <div className="rounded-input bg-illustration-surface py-4">
-                        <FoodTile name={food.name} src={food.src} collected={isCollected} imageSize={76} showName={false} onSelect={() => selectFood(food.id)} />
+                        <FoodTile name={food.name} src={food.src} collected={isCollected} imageSize={76} showName={false} />
                       </div>
                       <p aria-hidden="true" className={`type-row font-semibold ${isCollected ? "text-foreground" : "text-muted"}`}>{food.name}</p>
-                    </div>
+                    </Link>
                   </li>
                 );
               })}

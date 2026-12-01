@@ -1,4 +1,5 @@
 import { orderByMonth } from "../../data/food-seasons.ts";
+import { foodPath } from "../dictionary/food-path.ts";
 /** 영토·도감 요약 줄의 숫자 문구와 미리보기 타일 고르기. 순수 함수라 화면과 따로 테스트한다. */
 
 export function territorySummary(owned: number, total: number): string {
@@ -53,5 +54,5 @@ export function seasonProgress<T extends SeasonFood>(
 
 /** 도감 음식 상세(그 음식의 식당 찾기가 있는 곳). 마이의 음식 칸과 다음 음식 버튼이 같은 곳으로 간다. */
 export function foodDetailHref(foodId: string): string {
-  return `/dictionary?food=${encodeURIComponent(foodId)}`;
+  return foodPath(foodId);
 }

@@ -17,6 +17,7 @@ import {
   useToast,
 } from "@/components/em";
 import { Icon } from "@/components/icon/Icon";
+import { HomeQuickLinks } from "@/components/map/HomeQuickLinks";
 import {
   InteractiveTileMap,
   type MapMode,
@@ -1007,6 +1008,7 @@ export function MapExplorerClient({
         {/* relative: 카드 안 sr-only(absolute) 글자가 문서 기준으로 빠져나가 페이지 높이를 늘리지 않게 이 영역 안에 가둔다 */}
         <div className="relative order-4 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5 lg:order-none">
           {!selectedRegion ? (
+            <>
             <div className="overflow-hidden rounded-card border border-line bg-surface/75">
               {browsingProvince ? (
                 <ul
@@ -1058,6 +1060,9 @@ export function MapExplorerClient({
                 </ul>
               )}
             </div>
+            {/* 첫 화면(전국 시·도 목록)에서만: 인기 여행지·제철 음식 맛집 페이지 링크 */}
+            {!browsingProvince && <HomeQuickLinks />}
+            </>
           ) : searchLoading ? (
             <div aria-busy="true" aria-label="식당 목록을 불러오는 중">
               {Array.from({ length: 4 }, (_, i) => (
